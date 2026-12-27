@@ -90,8 +90,8 @@ async function processAgentRun(run: any) {
 
 function normalizeArabicToken(value: string): string {
   return value.normalize("NFKC")
-    .replace(/[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]/g, "")
-    .replace(/[\\u0640\\p{P}\\p{S}]/gu, "")
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+    .replace(/[\u0640\p{P}\p{S}]/gu, "")
     .toLowerCase();
 }
 
@@ -126,7 +126,7 @@ async function processAlignment(run: any) {
     if (!alignedResponse.ok) throw new Error("ElevenLabs alignment failed: HTTP " + alignedResponse.status + " " + raw.slice(0, 500));
     if (!Array.isArray(aligned.words) || !aligned.words.length) throw new Error("Alignment provider returned no word timings.");
 
-    const canonicalWords = plan.canonical_text.trim().split(/\\s+/);
+    const canonicalWords = plan.canonical_text.trim().split(/\s+/);
     if (aligned.words.length !== canonicalWords.length) throw new Error("Alignment word count differs from the canonical transcript; manual reconciliation is required.");
     const words = aligned.words.map((word: any, index: number) => {
       const providerToken = normalizeArabicToken(String(word.text || ""));
