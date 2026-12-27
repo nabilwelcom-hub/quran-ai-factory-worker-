@@ -29,8 +29,17 @@ function validateRenderPlan(run: any): string {
   if (!requiredGates.every((key) => gates[key] === true)) {
     return "RENDER_GATE_CLOSED: Quran text, human-reviewed alignment, human approval, and background license gates must all be true.";
   }
-  if (typeof render.background_url !== "string" || !render.background_url.startsWith("https://")) {
-    return "RENDER_GATE_CLOSED: an approved HTTPS background asset is required.";
+  if (render.background_url !== undefined) {
+    try {
+      const background = new URL(render.background_url);
+      if (background.protocol !== "https:" || background.username || background.password) {
+        return "RENDER_GATE_CLOSED: background_url must use credential-free HTTPS.";
+      }
+    } catch {
+      return "RENDER_GATE_CLOSED: background_url is invalid.";
+    }
+  } else if (render.background_style !== "solid_dark") {
+    return "RENDER_GATE_CLOSED: an approved HTTPS background asset or built-in solid background is required.";
   }
 
   for (let sceneIndex = 0; sceneIndex < render.scenes.length; sceneIndex++) {
