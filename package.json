@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "start": "bun run src/worker.ts"
+    "start": "bun run src/worker.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@langchain/langgraph": "^1.8.2"
   }
 }
