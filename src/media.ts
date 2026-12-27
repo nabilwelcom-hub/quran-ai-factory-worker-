@@ -90,7 +90,7 @@ function buildSubtitles(renderPlan: any): string | null {
 
 async function render(body: any) {
   const audioUrl = safeHttps(body.audio_url || body.plan?.audio_url || body.plan?.audio?.url, "audio_url");
-  const backgroundUrl = body.background_url || body.plan?.background_url || body.plan?.background?.url;
+  const backgroundUrl = body.background_url || body.plan?.background_url || body.plan?.render_plan?.background_url || body.plan?.background?.url;
   const id = randomUUID();
   const audioPath = join(OUT, id + ".audio");
   const imagePath = join(OUT, id + ".image");
