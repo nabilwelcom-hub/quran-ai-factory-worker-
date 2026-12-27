@@ -1,5 +1,3 @@
-import "./media.ts";
-
 const API_URL = (Bun.env.ORCHESTRATOR_API_URL || "").replace(/\/$/, "");
 const API_KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PIPELINE_URL = (Bun.env.MEDIA_PIPELINE_URL || "").replace(/\/$/, "");
