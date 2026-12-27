@@ -1,6 +1,6 @@
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 
-type Action = "pending" | "render" | "agents" | "blocked";
+type Action = "pending" | "render" | "agents" | "align" | "blocked";
 
 const WorkflowState = Annotation.Root({
   run: Annotation<any>,
@@ -66,6 +66,25 @@ const validateRun = (state: typeof WorkflowState.State) => {
   if (!run || typeof run.run_id !== "string" || !run.run_id.trim()) {
     return { action: "blocked" as const, reason: "INVALID_RUN: run_id is required." };
   }
+  if (run.plan?.kind === "audio_alignment") {
+    const plan = run.plan;
+    if (typeof plan.audio_url !== "string" || typeof plan.canonical_text !== "string" || !plan.canonical_text.trim() || typeof plan.canonical_reference !== "string") {
+      return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: HTTPS audio, canonical Quran text, and its source reference are required." };
+    }
+    try {
+      const audio = new URL(plan.audio_url);
+      const source = new URL(plan.canonical_reference);
+      if (audio.protocol !== "https:" || audio.username || audio.password || source.protocol !== "https:" || !["api.quran.com", "api.quran.foundation", "apis.quran.foundation"].includes(source.hostname)) {
+        return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: audio and canonical source must use approved HTTPS origins." };
+      }
+    } catch {
+      return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: malformed audio or canonical source URL." };
+    }
+    if (plan.canonical_text.length > 30000 || plan.canonical_text.trim().split(/\\s+/).length > 5000) {
+      return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: text exceeds the safe alignment limit." };
+    }
+    return { action: "align" as const, reason: "" };
+  }
   if (run.plan?.kind === "factory_agent_run") {
     const ids = run.plan.task_ids;
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 20 ||
@@ -85,6 +104,7 @@ const validateRun = (state: typeof WorkflowState.State) => {
 
 const prepareRender = (_state: typeof WorkflowState.State) => ({ action: "render" as const, reason: "" });
 const prepareAgents = (_state: typeof WorkflowState.State) => ({ action: "agents" as const, reason: "" });
+const prepareAlignment = (_state: typeof WorkflowState.State) => ({ action: "align" as const, reason: "" });
 const blockUnsupported = (state: typeof WorkflowState.State) => ({
   action: "blocked" as const,
   reason: state.reason || "RENDER_GATE_CLOSED: job did not pass validation.",
