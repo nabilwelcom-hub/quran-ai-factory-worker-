@@ -76,7 +76,8 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
     expect(result.action).toBe("blocked");
     expect(result.reason).toContain("approved HTTPS origins");
   });
-\n  test("blocks malformed jobs", async () => {
+
+  test("blocks malformed jobs", async () => {
     const result = await routeQuranRun({ plan: { kind: "quran_render" } });
     expect(result.action).toBe("blocked");
     expect(result.reason).toContain("INVALID_RUN");
