@@ -46,6 +46,7 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
       run_id: "alignment-run",
       plan: {
         kind: "audio_alignment",
+        job_id: "audio-job-1",
         audio_url: "https://media.example.org/recitation.mp3",
         canonical_text: "بِسْمِ اللَّهِ",
         canonical_reference: "https://api.quran.com/api/v4/verses/by_chapter/1"
@@ -68,6 +69,7 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
       run_id: "alignment-run",
       plan: {
         kind: "audio_alignment",
+        job_id: "audio-job-1",
         audio_url: "https://media.example.org/recitation.mp3",
         canonical_text: "بِسْمِ اللَّهِ",
         canonical_reference: "https://example.org/fake-quran"
