@@ -9,29 +9,29 @@ const approvedRun = {
     render_plan: {
       status: "ready_for_renderer",
       background_url: "https://media.example.org/background.jpg",
-      gates: {
-        quran_text_verified: true,
-        alignment_human_reviewed: true,
-        human_approved: true,
-        background_licenses_verified: true,
-      },
+      gates: { quran_text_verified: true, alignment_human_reviewed: true, human_approved: true, background_licenses_verified: true },
       scenes: [{
-        start_ms: 0,
-        end_ms: 1800,
-        background_asset_id: "approved-background-1",
-        words: [
-          { text: "بِسْمِ", start_ms: 0, end_ms: 700 },
-          { text: "اللَّهِ", start_ms: 700, end_ms: 1800 },
-        ],
-      }],
-    },
-  },
+        start_ms: 0, end_ms: 1800, background_asset_id: "approved-background-1",
+        words: [{ text: "بِسْمِ", start_ms: 0, end_ms: 700 }, { text: "اللَّهِ", start_ms: 700, end_ms: 1800 }]
+      }]
+    }
+  }
 };
 
-describe("Quran AI Factory LangGraph safety gates", () => {
+describe("Quran AI Factory LangGraph routing and safety gates", () => {
   test("routes a fully approved render plan to the media pipeline", async () => {
-    const result = await routeQuranRun(approvedRun);
-    expect(result).toEqual({ action: "render", reason: "" });
+    expect(await routeQuranRun(approvedRun)).toEqual({ action: "render", reason: "" });
+  });
+
+  test("routes a valid list of specialist task IDs to agent execution", async () => {
+    expect(await routeQuranRun({ run_id: "agent-run", plan: { kind: "factory_agent_run", task_ids: ["task-1", "task-2"] } }))
+      .toEqual({ action: "agents", reason: "" });
+  });
+
+  test("blocks malformed agent task lists", async () => {
+    const result = await routeQuranRun({ run_id: "agent-run", plan: { kind: "factory_agent_run", task_ids: [] } });
+    expect(result.action).toBe("blocked");
+    expect(result.reason).toContain("INVALID_AGENT_RUN");
   });
 
   test("blocks audio alignment work until a verified provider is configured", async () => {
