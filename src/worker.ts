@@ -3,6 +3,7 @@ import "./media.ts";
 const API_URL = (Bun.env.ORCHESTRATOR_API_URL || "").replace(/\/$/, "");
 const API_KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PIPELINE_URL = (Bun.env.MEDIA_PIPELINE_URL || "").replace(/\/$/, "");
+const BASE44_CALLBACK_URL = (Bun.env.BASE44_CALLBACK_URL || "").replace(/\/$/, "");
 const POLL_MS = Math.max(1000, Number(Bun.env.POLL_INTERVAL_MS || 3000));
 const WORKER_ID = Bun.env.WORKER_ID || "qaf-worker";
 
@@ -70,6 +71,22 @@ async function processRun(run: any) {
       return;
     }
     await api("/v1/worker/complete", { run_id: run.run_id, result });
+    if (BASE44_CALLBACK_URL) {
+      try {
+        const callback = await fetch(BASE44_CALLBACK_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json", "authorization": `Bearer ${API_KEY}` },
+          body: JSON.stringify({ run_id: run.run_id, job_id: run.plan?.job_id || run.run_id, result }),
+          signal: AbortSignal.timeout(20_000)
+        });
+        if (!callback.ok) throw new Error(`Base44 callback HTTP ${callback.status}: ${(await callback.text()).slice(0, 500)}`);
+        console.log("Base44 job updated", run.plan?.job_id || run.run_id);
+      } catch (callbackError) {
+        console.error("Render completed but Base44 callback failed", run.run_id, callbackError);
+      }
+    } else {
+      console.warn("BASE44_CALLBACK_URL is not configured; app job status will not be updated", run.run_id);
+    }
     console.log("Completed run", run.run_id);
   } catch (error) {
     console.error("Pipeline error", run.run_id, error);
