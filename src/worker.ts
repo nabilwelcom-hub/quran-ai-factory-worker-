@@ -143,7 +143,7 @@ async function processAlignment(run: any) {
       kind: "audio_alignment_draft",
       provider: "ElevenLabs Forced Alignment",
       canonical_reference: plan.canonical_reference,
-      canonical_text_sha256: await Bun.CryptoHasher.hash("sha256", plan.canonical_text),
+      canonical_text_sha256: new Bun.CryptoHasher("sha256").update(plan.canonical_text).digest("hex"),
       loss: Number.isFinite(Number(aligned.loss)) ? Number(aligned.loss) : null,
       words,
       human_review_required: true,
