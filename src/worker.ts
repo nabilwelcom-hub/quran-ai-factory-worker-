@@ -38,6 +38,16 @@ async function sleep(ms: number) {
 }
 
 async function processRun(run: any) {
+  // Audio intake/alignment jobs must never be sent to the MP4 renderer.
+  // They require a dedicated transcription/forced-alignment provider and human review.
+  if (run.plan?.kind !== "quran_render") {
+    await api(" /v1/worker/blocked".trim(), {
+      run_id: run.run_id,
+      reason: "AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED: this worker only renders approved quran_render plans; transcription and word alignment require a separate verified provider."
+    });
+    console.warn("Blocked unsupported job kind", run.plan?.kind, run.run_id);
+    return;
+  }
   if (!PIPELINE_URL) {
     await api("/v1/worker/blocked", {
       run_id: run.run_id,
