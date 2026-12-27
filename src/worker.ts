@@ -142,6 +142,7 @@ async function processAlignment(run: any) {
     const result = {
       kind: "audio_alignment_draft",
       provider: "ElevenLabs Forced Alignment",
+      job_id: String(plan.job_id || run.run_id),
       canonical_reference: plan.canonical_reference,
       canonical_text_sha256: new Bun.CryptoHasher("sha256").update(plan.canonical_text).digest("hex"),
       loss: Number.isFinite(Number(aligned.loss)) ? Number(aligned.loss) : null,
@@ -154,7 +155,7 @@ async function processAlignment(run: any) {
     const callback = await fetch(BASE44_ALIGNMENT_CALLBACK_URL, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}` },
-      body: JSON.stringify({ run_id: run.run_id, result }),
+      body: JSON.stringify({ run_id: run.run_id, job_id: plan.job_id || run.run_id, result }),
       signal: AbortSignal.timeout(30_000)
     });
     if (!callback.ok) throw new Error("Base44 alignment callback failed: HTTP " + callback.status + " " + (await callback.text()).slice(0, 400));
@@ -167,7 +168,31 @@ async function processAlignment(run: any) {
 }
 
 async function processRun(run: any) {
-  const route = await routeQuranRun(run);
+  let effectiveRun = run;
+  if (run.plan?.kind === "quran_audio_job") {
+    const reference = run.plan.quran_reference;
+    const referenceWords = Array.isArray(reference?.verses)
+      ? reference.verses.flatMap((verse: any) => (Array.isArray(verse.words) ? verse.words : [])
+          .filter((word: any) => typeof word.text_uthmani === "string" && word.text_uthmani.trim())
+          .map((word: any) => word.text_uthmani.trim()))
+      : [];
+    if (!referenceWords.length || !reference?.source_url || !run.plan.audio_file_uri) {
+      await api("/v1/worker/blocked", { run_id: run.run_id, reason: "QURAN_REFERENCE_INVALID: uploaded audio job is missing its canonical Uthmani word reference." });
+      return;
+    }
+    effectiveRun = {
+      ...run,
+      plan: {
+        ...run.plan,
+        kind: "audio_alignment",
+        audio_url: run.plan.audio_file_uri,
+        canonical_text: referenceWords.join(" "),
+        canonical_reference: reference.source_url,
+        job_id: run.plan.job_id || run.run_id
+      }
+    };
+  }
+  const route = await routeQuranRun(effectiveRun);
   if (route.action === "agents") {
     await processAgentRun(run);
     return;
