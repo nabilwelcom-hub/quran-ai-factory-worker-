@@ -1,6 +1,6 @@
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 
-type Action = "pending" | "render" | "blocked";
+type Action = "pending" | "render" | "agents" | "blocked";
 
 const WorkflowState = Annotation.Root({
   run: Annotation<any>,
@@ -9,16 +9,8 @@ const WorkflowState = Annotation.Root({
 });
 
 function validateRenderPlan(run: any): string {
-  if (!run || typeof run.run_id !== "string" || !run.run_id.trim()) {
-    return "INVALID_RUN: run_id is required.";
-  }
-  const plan = run.plan;
-  if (plan?.kind !== "quran_render") {
-    return "AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED: this worker only accepts approved quran_render jobs. Audio transcription and alignment remain blocked until a verified provider and human review are connected.";
-  }
-  if (typeof plan.audio_url !== "string") {
-    return "RENDER_GATE_CLOSED: approved audio_url is missing.";
-  }
+  const plan = run?.plan;
+  if (typeof plan?.audio_url !== "string") return "RENDER_GATE_CLOSED: approved audio_url is missing.";
   try {
     const audio = new URL(plan.audio_url);
     if (audio.protocol !== "https:" || audio.username || audio.password) {
@@ -33,12 +25,7 @@ function validateRenderPlan(run: any): string {
     return "RENDER_GATE_CLOSED: a ready render plan with scenes is required.";
   }
   const gates = render.gates || {};
-  const requiredGates = [
-    "quran_text_verified",
-    "alignment_human_reviewed",
-    "human_approved",
-    "background_licenses_verified",
-  ];
+  const requiredGates = ["quran_text_verified", "alignment_human_reviewed", "human_approved", "background_licenses_verified"];
   if (!requiredGates.every((key) => gates[key] === true)) {
     return "RENDER_GATE_CLOSED: Quran text, human-reviewed alignment, human approval, and background license gates must all be true.";
   }
@@ -75,17 +62,29 @@ function validateRenderPlan(run: any): string {
 }
 
 const validateRun = (state: typeof WorkflowState.State) => {
-  const reason = validateRenderPlan(state.run);
+  const run = state.run;
+  if (!run || typeof run.run_id !== "string" || !run.run_id.trim()) {
+    return { action: "blocked" as const, reason: "INVALID_RUN: run_id is required." };
+  }
+  if (run.plan?.kind === "factory_agent_run") {
+    const ids = run.plan.task_ids;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 20 ||
+        ids.some((id: unknown) => typeof id !== "string" || !id.trim()) ||
+        new Set(ids).size !== ids.length) {
+      return { action: "blocked" as const, reason: "INVALID_AGENT_RUN: one to twenty unique task IDs are required." };
+    }
+    return { action: "agents" as const, reason: "" };
+  }
+  const reason = run.plan?.kind === "quran_render"
+    ? validateRenderPlan(run)
+    : "AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED: this worker only accepts factory_agent_run or approved quran_render jobs. Audio transcription and word alignment remain blocked until a verified provider and human review are connected.";
   return reason
     ? { action: "blocked" as const, reason }
     : { action: "pending" as const, reason: "" };
 };
 
-const prepareRender = (_state: typeof WorkflowState.State) => ({
-  action: "render" as const,
-  reason: "",
-});
-
+const prepareRender = (_state: typeof WorkflowState.State) => ({ action: "render" as const, reason: "" });
+const prepareAgents = (_state: typeof WorkflowState.State) => ({ action: "agents" as const, reason: "" });
 const blockUnsupported = (state: typeof WorkflowState.State) => ({
   action: "blocked" as const,
   reason: state.reason || "RENDER_GATE_CLOSED: job did not pass validation.",
@@ -94,14 +93,17 @@ const blockUnsupported = (state: typeof WorkflowState.State) => ({
 export const quranWorkflow = new StateGraph(WorkflowState)
   .addNode("validate_run", validateRun)
   .addNode("prepare_render", prepareRender)
+  .addNode("prepare_agents", prepareAgents)
   .addNode("block_unsupported", blockUnsupported)
   .addEdge(START, "validate_run")
   .addConditionalEdges(
     "validate_run",
-    (state) => state.action === "blocked" ? "block_unsupported" : "prepare_render",
-    ["prepare_render", "block_unsupported"],
+    (state) => state.action === "blocked" ? "block_unsupported"
+      : state.action === "agents" ? "prepare_agents" : "prepare_render",
+    ["prepare_render", "prepare_agents", "block_unsupported"],
   )
   .addEdge("prepare_render", END)
+  .addEdge("prepare_agents", END)
   .addEdge("block_unsupported", END)
   .compile();
 
