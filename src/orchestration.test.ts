@@ -34,10 +34,47 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
     expect(result.reason).toContain("INVALID_AGENT_RUN");
   });
 
-  test("blocks audio alignment work until a verified provider is configured", async () => {
+  test("blocks malformed audio alignment jobs before calling the provider", async () => {
     const result = await routeQuranRun({ run_id: "test-audio", plan: { kind: "audio_alignment" } });
     expect(result.action).toBe("blocked");
-    expect(result.reason).toContain("AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED");
+    expect(result.reason).toContain("ALIGNMENT_INPUT_INVALID");
+  });
+
+
+  test("routes a well-formed Quran alignment draft to the aligner", async () => {
+    const result = await routeQuranRun({
+      run_id: "alignment-run",
+      plan: {
+        kind: "audio_alignment",
+        audio_url: "https://media.example.org/recitation.mp3",
+        canonical_text: "بِسْمِ اللَّهِ",
+        canonical_reference: "https://api.quran.com/api/v4/verses/by_chapter/1"
+      }
+    });
+    expect(result).toEqual({ action: "align", reason: "" });
+  });
+
+  test("blocks alignment jobs without a canonical source reference", async () => {
+    const result = await routeQuranRun({
+      run_id: "alignment-run",
+      plan: { kind: "audio_alignment", audio_url: "https://media.example.org/recitation.mp3", canonical_text: "بِسْمِ اللَّهِ" }
+    });
+    expect(result.action).toBe("blocked");
+    expect(result.reason).toContain("ALIGNMENT_INPUT_INVALID");
+  });
+
+  test("blocks alignment jobs with non-Quran canonical source hosts", async () => {
+    const result = await routeQuranRun({
+      run_id: "alignment-run",
+      plan: {
+        kind: "audio_alignment",
+        audio_url: "https://media.example.org/recitation.mp3",
+        canonical_text: "بِسْمِ اللَّهِ",
+        canonical_reference: "https://example.org/fake-quran"
+      }
+    });
+    expect(result.action).toBe("blocked");
+    expect(result.reason).toContain("approved HTTPS origins");
   });
 
   test("blocks malformed jobs", async () => {

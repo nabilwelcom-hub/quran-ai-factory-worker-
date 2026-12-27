@@ -6,6 +6,8 @@ const API_KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PIPELINE_URL = (Bun.env.MEDIA_PIPELINE_URL || "").replace(/\/$/, "");
 const BASE44_CALLBACK_URL = (Bun.env.BASE44_CALLBACK_URL || "").replace(/\/$/, "");
 const BASE44_AGENT_TASK_URL = (Bun.env.BASE44_AGENT_TASK_URL || "").replace(/\/$/, "");
+const BASE44_ALIGNMENT_CALLBACK_URL = (Bun.env.BASE44_ALIGNMENT_CALLBACK_URL || "").replace(/\/$/, "");
+const ELEVENLABS_API_KEY = Bun.env.ELEVENLABS_API_KEY || "";
 const POLL_MS = Math.max(1000, Number(Bun.env.POLL_INTERVAL_MS || 3000));
 const WORKER_ID = Bun.env.WORKER_ID || "qaf-worker";
 
@@ -82,6 +84,85 @@ async function processAgentRun(run: any) {
   } catch (error) {
     console.error("Agent run finalization failed", run.run_id, error);
     await api("/v1/worker/requeue", { run_id: run.run_id, reason: String(error).slice(0, 500) });
+  }
+}
+
+
+function normalizeArabicToken(value: string): string {
+  return value.normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+    .replace(/[\u0640\p{P}\p{S}]/gu, "")
+    .toLowerCase();
+}
+
+async function processAlignment(run: any) {
+  if (!ELEVENLABS_API_KEY) {
+    await api("/v1/worker/blocked", { run_id: run.run_id, reason: "ELEVENLABS_API_KEY is not configured; Arabic forced alignment is safely paused." });
+    return;
+  }
+  const plan = run.plan;
+  try {
+    const audioUrl = new URL(plan.audio_url);
+    if (audioUrl.protocol !== "https:" || audioUrl.username || audioUrl.password) throw new Error("Audio URL must be credential-free HTTPS.");
+    const audioResponse = await fetch(audioUrl, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+    if (!audioResponse.ok || !audioResponse.body) throw new Error("Audio download failed: HTTP " + audioResponse.status);
+    const declaredSize = Number(audioResponse.headers.get("content-length") || 0);
+    if (declaredSize > 100 * 1024 * 1024) throw new Error("Audio exceeds the 100 MB alignment limit.");
+    const audioBytes = await audioResponse.arrayBuffer();
+    if (!audioBytes.byteLength || audioBytes.byteLength > 100 * 1024 * 1024) throw new Error("Audio is empty or exceeds the 100 MB alignment limit.");
+
+    const form = new FormData();
+    form.append("file", new Blob([audioBytes], { type: audioResponse.headers.get("content-type") || "audio/mpeg" }), "quran-recitation.audio");
+    form.append("text", plan.canonical_text);
+    const alignedResponse = await fetch("https://api.elevenlabs.io/v1/forced-alignment", {
+      method: "POST",
+      headers: { "xi-api-key": ELEVENLABS_API_KEY },
+      body: form,
+      signal: AbortSignal.timeout(15 * 60_000)
+    });
+    const raw = await alignedResponse.text();
+    let aligned: any;
+    try { aligned = raw ? JSON.parse(raw) : {}; } catch { aligned = {}; }
+    if (!alignedResponse.ok) throw new Error("ElevenLabs alignment failed: HTTP " + alignedResponse.status + " " + raw.slice(0, 500));
+    if (!Array.isArray(aligned.words) || !aligned.words.length) throw new Error("Alignment provider returned no word timings.");
+
+    const canonicalWords = plan.canonical_text.trim().split(/\s+/);
+    if (aligned.words.length !== canonicalWords.length) throw new Error("Alignment word count differs from the canonical transcript; manual reconciliation is required.");
+    const words = aligned.words.map((word: any, index: number) => {
+      const providerToken = normalizeArabicToken(String(word.text || ""));
+      const canonicalToken = normalizeArabicToken(canonicalWords[index]);
+      const start = Number(word.start);
+      const end = Number(word.end);
+      if (!providerToken || providerToken !== canonicalToken || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+        throw new Error("Alignment token/timing mismatch at word " + (index + 1) + "; manual reconciliation is required.");
+      }
+      return { index: index + 1, text: canonicalWords[index], start_ms: Math.round(start * 1000), end_ms: Math.round(end * 1000) };
+    });
+
+    const result = {
+      kind: "audio_alignment_draft",
+      provider: "ElevenLabs Forced Alignment",
+      canonical_reference: plan.canonical_reference,
+      canonical_text_sha256: new Bun.CryptoHasher("sha256").update(plan.canonical_text).digest("hex"),
+      loss: Number.isFinite(Number(aligned.loss)) ? Number(aligned.loss) : null,
+      words,
+      human_review_required: true,
+      approved: false
+    };
+    await api("/v1/worker/complete", { run_id: run.run_id, result });
+    if (!BASE44_ALIGNMENT_CALLBACK_URL) throw new Error("BASE44_ALIGNMENT_CALLBACK_URL is not configured; alignment draft was not saved to Base44.");
+    const callback = await fetch(BASE44_ALIGNMENT_CALLBACK_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}` },
+      body: JSON.stringify({ run_id: run.run_id, result }),
+      signal: AbortSignal.timeout(30_000)
+    });
+    if (!callback.ok) throw new Error("Base44 alignment callback failed: HTTP " + callback.status + " " + (await callback.text()).slice(0, 400));
+    console.log("Saved Quran word alignment draft for human review", run.run_id, words.length);
+  } catch (error) {
+    const reason = String(error).slice(0, 700);
+    await api("/v1/worker/blocked", { run_id: run.run_id, reason });
+    console.error("Quran alignment blocked", run.run_id, reason);
   }
 }
 
