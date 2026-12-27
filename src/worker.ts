@@ -1,4 +1,5 @@
 import "./media.ts";
+import { routeQuranRun } from "./orchestration.ts";
 
 const API_URL = (Bun.env.ORCHESTRATOR_API_URL || "").replace(/\/$/, "");
 const API_KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
@@ -38,12 +39,12 @@ async function sleep(ms: number) {
 }
 
 async function processRun(run: any) {
-  // Audio intake/alignment jobs must never be sent to the MP4 renderer.
-  // They require a dedicated transcription/forced-alignment provider and human review.
-  if (run.plan?.kind !== "quran_render") {
+  // LangGraph makes the explicit, auditable routing decision before any media side effect.
+  const route = await routeQuranRun(run);
+  if (route.action !== "render") {
     await api(" /v1/worker/blocked".trim(), {
       run_id: run.run_id,
-      reason: "AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED: this worker only renders approved quran_render plans; transcription and word alignment require a separate verified provider."
+      reason: route.reason || "LANGGRAPH_BLOCKED_UNSUPPORTED_JOB: this worker only renders approved quran_render plans; transcription and word alignment require a separate verified provider."
     });
     console.warn("Blocked unsupported job kind", run.plan?.kind, run.run_id);
     return;
