@@ -3,6 +3,8 @@ import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 const PORT = Number(Bun.env.PORT || 8080);
+const FFMPEG = Bun.env.FFMPEG_PATH || (await import("ffmpeg-static")).default;
+if (!FFMPEG) throw new Error("FFmpeg binary is unavailable");
 const KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PUBLIC_DOMAIN = (Bun.env.RAILWAY_PUBLIC_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
 const OUT = Bun.env.MEDIA_OUTPUT_DIR || "/tmp/qaf-media";
@@ -42,7 +44,7 @@ async function render(body: any) {
     inputArgs = ["-f", "lavfi", "-i", "color=c=0x101827:s=1920x1080:r=30", "-i", audioPath];
   }
   const args = [...inputArgs, "-map", "0:v:0", "-map", "1:a:0", "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "-y", outputPath];
-  const proc = Bun.spawn(["ffmpeg", "-hide_banner", "-loglevel", "error", ...args], { stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([FFMPEG, "-hide_banner", "-loglevel", "error", ...args], { stdout: "pipe", stderr: "pipe" });
   const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
   if (exitCode !== 0) throw new Error("FFmpeg render failed: " + stderr.slice(0, 1200));
   const info = await stat(outputPath);
