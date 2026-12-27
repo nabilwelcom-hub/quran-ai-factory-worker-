@@ -202,6 +202,10 @@ async function processRun(run: any) {
     console.warn("Blocked job by LangGraph safety gate", run.plan?.kind, run.run_id);
     return;
   }
+  if (route.action === "align") {
+    await processAlignment(effectiveRun);
+    return;
+  }
   if (!PIPELINE_URL) {
     await api("/v1/worker/blocked", {
       run_id: run.run_id,
