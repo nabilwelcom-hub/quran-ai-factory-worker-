@@ -36,7 +36,7 @@ function assTime(ms: number): string {
 }
 
 function assEscape(value: unknown): string {
-  return String(value ?? "").replace(/\\\\/g, "\\\\\\\\").replace(/{/g, "\\{").replace(/}/g, "\\}").replace(/\r?\n/g, " ");
+  return String(value ?? "").replace(/\\/g, "\\\\").replace(/{/g, "\\{").replace(/}/g, "\\}").replace(/\r?\n/g, " ");
 }
 
 function buildSubtitles(renderPlan: any): string | null {
@@ -61,9 +61,9 @@ function buildSubtitles(renderPlan: any): string | null {
     const karaoke = words.map((word, i) => {
       const nextStart = i + 1 < words.length ? Number(words[i + 1].start_ms) : end;
       const durationCs = Math.max(1, Math.round((nextStart - Number(word.start_ms)) / 10));
-      return `{\\\kf${durationCs}}${assEscape(word.text)}`;
+      return `{\\kf${durationCs}}${assEscape(word.text)}`;
     }).join(" ");
-    events.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Quran,,0,0,0,,{\\\an2\\\q2}${karaoke}`);
+    events.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Quran,,0,0,0,,{\\an2\\q2}${karaoke}`);
   }
   if (!events.length) return null;
   return [
@@ -81,7 +81,7 @@ function buildSubtitles(renderPlan: any): string | null {
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ...events
-  ].join("\\n");
+  ].join("\n");
 }
 
 async function render(body: any) {
