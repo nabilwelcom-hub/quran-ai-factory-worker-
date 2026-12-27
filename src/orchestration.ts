@@ -80,7 +80,7 @@ const validateRun = (state: typeof WorkflowState.State) => {
     } catch {
       return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: malformed audio or canonical source URL." };
     }
-    if (plan.canonical_text.length > 30000 || plan.canonical_text.trim().split(/\s+/).length > 5000) {
+    if (plan.canonical_text.length > 675000 || plan.canonical_text.trim().split(/\s+/).length > 20000) {
       return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: text exceeds the safe alignment limit." };
     }
     return { action: "align" as const, reason: "" };
