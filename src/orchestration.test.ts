@@ -34,10 +34,10 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
     expect(result.reason).toContain("INVALID_AGENT_RUN");
   });
 
-  test("blocks audio alignment work until a verified provider is configured", async () => {
+  test("blocks malformed audio alignment jobs before calling the provider", async () => {
     const result = await routeQuranRun({ run_id: "test-audio", plan: { kind: "audio_alignment" } });
     expect(result.action).toBe("blocked");
-    expect(result.reason).toContain("AUDIO_ALIGNMENT_PROVIDER_NOT_CONFIGURED");
+    expect(result.reason).toContain("ALIGNMENT_INPUT_INVALID");
   });
 
 
