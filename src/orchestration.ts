@@ -114,16 +114,19 @@ export const quranWorkflow = new StateGraph(WorkflowState)
   .addNode("validate_run", validateRun)
   .addNode("prepare_render", prepareRender)
   .addNode("prepare_agents", prepareAgents)
+  .addNode("prepare_alignment", prepareAlignment)
   .addNode("block_unsupported", blockUnsupported)
   .addEdge(START, "validate_run")
   .addConditionalEdges(
     "validate_run",
     (state) => state.action === "blocked" ? "block_unsupported"
-      : state.action === "agents" ? "prepare_agents" : "prepare_render",
-    ["prepare_render", "prepare_agents", "block_unsupported"],
+      : state.action === "agents" ? "prepare_agents"
+      : state.action === "align" ? "prepare_alignment" : "prepare_render",
+    ["prepare_render", "prepare_agents", "prepare_alignment", "block_unsupported"],
   )
   .addEdge("prepare_render", END)
   .addEdge("prepare_agents", END)
+  .addEdge("prepare_alignment", END)
   .addEdge("block_unsupported", END)
   .compile();
 
