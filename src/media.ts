@@ -10,7 +10,7 @@ await mkdir(OUT, { recursive: true });
 const filterProbe = Bun.spawn(["ffmpeg", "-hide_banner", "-filters"], { stdout: "pipe", stderr: "ignore" });
 const filterList = await new Response(filterProbe.stdout).text();
 await filterProbe.exited;
-const subtitlesSupported = /\\bsubtitles\\b/.test(filterList);
+const subtitlesSupported = /\bsubtitles\b/.test(filterList);
 
 function safeHttps(value: unknown, field: string): string {
   if (typeof value !== "string") throw new Error(field + " is required");
