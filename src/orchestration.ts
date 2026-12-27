@@ -68,7 +68,7 @@ const validateRun = (state: typeof WorkflowState.State) => {
   }
   if (run.plan?.kind === "audio_alignment") {
     const plan = run.plan;
-    if (typeof plan.audio_url !== "string" || typeof plan.canonical_text !== "string" || !plan.canonical_text.trim() || typeof plan.canonical_reference !== "string") {
+    if (typeof plan.job_id !== "string" || !plan.job_id.trim() || typeof plan.audio_url !== "string" || typeof plan.canonical_text !== "string" || !plan.canonical_text.trim() || typeof plan.canonical_reference !== "string") {
       return { action: "blocked" as const, reason: "ALIGNMENT_INPUT_INVALID: HTTPS audio, canonical Quran text, and its source reference are required." };
     }
     try {
