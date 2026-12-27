@@ -7,6 +7,10 @@ const KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PUBLIC_DOMAIN = (Bun.env.RAILWAY_PUBLIC_DOMAIN || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
 const OUT = Bun.env.MEDIA_OUTPUT_DIR || "/tmp/qaf-media";
 await mkdir(OUT, { recursive: true });
+const filterProbe = Bun.spawn(["ffmpeg", "-hide_banner", "-filters"], { stdout: "pipe", stderr: "ignore" });
+const filterList = await new Response(filterProbe.stdout).text();
+await filterProbe.exited;
+const subtitlesSupported = /\\bsubtitles\\b/.test(filterList);
 
 function safeHttps(value: unknown, field: string): string {
   if (typeof value !== "string") throw new Error(field + " is required");
@@ -119,7 +123,7 @@ async function render(body: any) {
 
 Bun.serve({ port: PORT, async fetch(req) {
   const url = new URL(req.url);
-  if (req.method === "GET" && url.pathname === "/health") return Response.json({ ok: true, service: "qaf-media-pipeline", ffmpeg: true });
+  if (req.method === "GET" && url.pathname === "/health") return Response.json({ ok: true, service: "qaf-media-pipeline", ffmpeg: true, subtitles_supported: subtitlesSupported });
   if (req.method === "GET" && url.pathname.startsWith("/artifacts/")) {
     const name = url.pathname.slice("/artifacts/".length);
     if (!/^[0-9a-f-]{36}\.mp4$/.test(name)) return new Response("Not found", { status: 404 });
