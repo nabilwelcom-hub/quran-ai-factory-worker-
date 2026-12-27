@@ -23,6 +23,14 @@ describe("Quran AI Factory LangGraph routing and safety gates", () => {
     expect(await routeQuranRun(approvedRun)).toEqual({ action: "render", reason: "" });
   });
 
+  test("allows the built-in solid background when no licensed visual asset is configured", async () => {
+    const run = structuredClone(approvedRun);
+    delete run.plan.render_plan.background_url;
+    run.plan.render_plan.background_style = "solid_dark";
+    run.plan.render_plan.scenes[0].background_asset_id = "builtin-solid-dark";
+    expect(await routeQuranRun(run)).toEqual({ action: "render", reason: "" });
+  });
+
   test("routes a valid list of specialist task IDs to agent execution", async () => {
     expect(await routeQuranRun({ run_id: "agent-run", plan: { kind: "factory_agent_run", task_ids: ["task-1", "task-2"] } }))
       .toEqual({ action: "agents", reason: "" });
