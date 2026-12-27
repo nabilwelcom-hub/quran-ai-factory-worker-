@@ -5,6 +5,7 @@ const API_URL = (Bun.env.ORCHESTRATOR_API_URL || "").replace(/\/$/, "");
 const API_KEY = Bun.env.ORCHESTRATOR_API_KEY || "";
 const PIPELINE_URL = (Bun.env.MEDIA_PIPELINE_URL || "").replace(/\/$/, "");
 const BASE44_CALLBACK_URL = (Bun.env.BASE44_CALLBACK_URL || "").replace(/\/$/, "");
+const BASE44_AGENT_TASK_URL = (Bun.env.BASE44_AGENT_TASK_URL || "").replace(/\/$/, "");
 const POLL_MS = Math.max(1000, Number(Bun.env.POLL_INTERVAL_MS || 3000));
 const WORKER_ID = Bun.env.WORKER_ID || "qaf-worker";
 
@@ -38,15 +39,61 @@ async function sleep(ms: number) {
   await new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function processRun(run: any) {
-  // LangGraph makes the explicit, auditable routing decision before any media side effect.
-  const route = await routeQuranRun(run);
-  if (route.action !== "render") {
-    await api(" /v1/worker/blocked".trim(), {
+async function callAgentEndpoint(body: any) {
+  const response = await fetch(BASE44_AGENT_TASK_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${API_KEY}` },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000)
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw: raw.slice(0, 1000) }; }
+  if (!response.ok) throw Object.assign(new Error(`Base44 agent endpoint HTTP ${response.status}: ${JSON.stringify(data)}`), { status: response.status });
+  return data;
+}
+
+async function processAgentRun(run: any) {
+  if (!BASE44_AGENT_TASK_URL) {
+    await api("/v1/worker/blocked", { run_id: run.run_id, reason: "BASE44_AGENT_TASK_URL is not configured; AI agent execution endpoint is unavailable." });
+    return;
+  }
+  const results: any[] = [];
+  for (const taskId of run.plan.task_ids) {
+    try {
+      const result = await callAgentEndpoint({ action: "execute", run_id: run.run_id, task_id: taskId });
+      results.push({ task_id: taskId, status: result.status || "blocked" });
+    } catch (error: any) {
+      if (error.status >= 400 && error.status < 500) {
+        await api("/v1/worker/blocked", { run_id: run.run_id, reason: String(error).slice(0, 500) });
+      } else {
+        await api("/v1/worker/requeue", { run_id: run.run_id, reason: String(error).slice(0, 500) });
+      }
+      return;
+    }
+  }
+  try {
+    await callAgentEndpoint({ action: "complete", run_id: run.run_id, task_results: results });
+    await api("/v1/worker/complete", {
       run_id: run.run_id,
-      reason: route.reason || "LANGGRAPH_BLOCKED_UNSUPPORTED_JOB: this worker only renders approved quran_render plans; transcription and word alignment require a separate verified provider."
+      result: { kind: "factory_agent_run", task_results: results, status: "review_required" }
     });
-    console.warn("Blocked unsupported job kind", run.plan?.kind, run.run_id);
+    console.log("Completed AI agent run", run.run_id, "tasks:", results.length);
+  } catch (error) {
+    console.error("Agent run finalization failed", run.run_id, error);
+    await api("/v1/worker/requeue", { run_id: run.run_id, reason: String(error).slice(0, 500) });
+  }
+}
+
+async function processRun(run: any) {
+  const route = await routeQuranRun(run);
+  if (route.action === "agents") {
+    await processAgentRun(run);
+    return;
+  }
+  if (route.action === "blocked") {
+    await api("/v1/worker/blocked", { run_id: run.run_id, reason: route.reason });
+    console.warn("Blocked job by LangGraph safety gate", run.plan?.kind, run.run_id);
     return;
   }
   if (!PIPELINE_URL) {
@@ -82,7 +129,7 @@ async function processRun(run: any) {
       return;
     }
     await api("/v1/worker/complete", { run_id: run.run_id, result });
-    if (BASE44_CALLBACK_URL) {
+    if (BASE44_CALLBACK_URL && run.plan?.kind === "quran_render") {
       try {
         const callback = await fetch(BASE44_CALLBACK_URL, {
           method: "POST",
@@ -91,14 +138,12 @@ async function processRun(run: any) {
           signal: AbortSignal.timeout(20_000)
         });
         if (!callback.ok) throw new Error(`Base44 callback HTTP ${callback.status}: ${(await callback.text()).slice(0, 500)}`);
-        console.log("Base44 job updated", run.plan?.job_id || run.run_id);
+        console.log("Base44 render job updated", run.plan?.job_id || run.run_id);
       } catch (callbackError) {
         console.error("Render completed but Base44 callback failed", run.run_id, callbackError);
       }
-    } else {
-      console.warn("BASE44_CALLBACK_URL is not configured; app job status will not be updated", run.run_id);
     }
-    console.log("Completed run", run.run_id);
+    console.log("Completed render run", run.run_id);
   } catch (error) {
     console.error("Pipeline error", run.run_id, error);
     try {
