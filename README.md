@@ -1,15 +1,20 @@
-# Quran AI Factory Worker
+# Quran AI Factory Worker + Media Pipeline
 
-Bun-based queue worker for the Quran AI Factory orchestrator.
+Bun-based queue worker and FFmpeg media renderer.
 
-## Required Railway variables
+## Worker Railway variables
+- ORCHESTRATOR_API_URL: public orchestrator API base URL.
+- ORCHESTRATOR_API_KEY: same bearer token as the orchestrator API.
+- MEDIA_PIPELINE_URL: media service HTTPS URL ending in /render.
+- POLL_INTERVAL_MS: optional polling interval (default 3000).
+- WORKER_ID: optional worker label.
 
-- `ORCHESTRATOR_API_URL`: public base URL of quran-orchestrator-api (no trailing slash).
-- `ORCHESTRATOR_API_KEY`: same bearer token configured on the orchestrator API.
-- `MEDIA_PIPELINE_URL`: HTTP endpoint for the actual audio/video rendering pipeline.
-- `POLL_INTERVAL_MS`: optional polling interval (default 3000).
-- `WORKER_ID`: optional worker label.
+## Media pipeline Railway variables
+- ORCHESTRATOR_API_KEY: shared bearer token used to authorize render requests.
+- PORT: supplied by Railway.
 
-The worker claims jobs from `POST /v1/worker/claim`, forwards them to the configured media pipeline, and reports completion, retry, or blocked status to the orchestrator.
+Deploy this same repository as a second Railway service with start command `bun run src/media.ts`, then generate a public domain and set the worker MEDIA_PIPELINE_URL to `https://<media-domain>/render`.
 
-**Important:** This worker is queue orchestration, not an audio/video renderer. If `MEDIA_PIPELINE_URL` is unset, jobs are marked blocked with an explicit reason rather than being falsely reported as completed. Connect a pipeline that returns a JSON result before enabling production rendering.
+The renderer accepts JSON with `audio_url` (required HTTPS URL), and optional `background_url` (HTTPS URL). It renders an H.264/AAC MP4 with FFmpeg and returns an `artifact_url` served by the media service. Artifacts are held on the container's ephemeral filesystem; add a persistent volume or object storage before relying on long-term retention. The worker reports a job blocked if no pipeline URL is configured; it never falsely reports completion.
+
+Quran integrity: the renderer does not invent recitation or Quran text. It renders only supplied audio and optional background. Human approval of canonical text, reciter rights, audio, and timing remains required before publication.
